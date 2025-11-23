@@ -1,0 +1,43 @@
+# Binaries
+/bin/
+/build/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go build outputs
+*.test
+*.out
+
+# Go workspace file
+go.work
+go.work.sum
+
+# Local overrides
+*.local.*
+
+# Temporary files
+*.log
+*.tmp
+*.swp
+*.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+
+# Modules
+vendor/
+
+# Coverage
+coverage.out
+
+# Ignore air temp files
+.air.toml
+
+# Ignore tmp folder
+tmp/

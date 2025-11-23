@@ -1,0 +1,16 @@
+{
+  "listenAddr": ":8443",
+  "apiToken": "my-secret-token",
+  "certFile": "server.crt",
+  "keyFile": "server.key",
+  "agents": [
+    {
+      "id": "agent-1",
+      "connected": true
+    },
+    {
+      "id": "agent-2",
+      "connected": false
+    }
+  ]
+}
