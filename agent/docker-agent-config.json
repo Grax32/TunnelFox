@@ -1,0 +1,12 @@
+{
+  "brokerUrl": "wss://tunnel-fox-broker:8443/agents/connect",
+  "agentId": "agent-1",
+  "apiToken": "my-secret-token",
+  "serverCertFile": "server.crt",
+  "allowedTargets": [
+    "127.0.0.1:*",
+    "example.com:5000-6000",
+    "10.33.22.12:8080"
+  ],
+  "reconnectDelay": 5
+}

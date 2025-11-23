@@ -1,0 +1,15 @@
+{
+  "brokerUrl": "wss://localhost:8443/agents/connect",
+  "agentId": "agent-1",
+  "apiToken": "my-secret-token",
+  "serverCertFile": "server.crt",
+  "allowedTargets": [
+    "127.0.0.1:*",
+    "localhost:*",
+    "example.com:443",
+    "localhost:8080",
+    "example.com:5000-6000",
+    "internal.net:5000-6000"
+  ],
+  "reconnectDelay": 5
+}

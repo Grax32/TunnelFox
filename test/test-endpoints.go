@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 )
 
 const (
-	baseURL = "https://localhost:8443"
-	token   = "my-secret-token"
+	publicURL = "https://localhost:8443" // Public API (agent connections)
+	adminURL  = "https://localhost:8444" // Admin API (management)
+	token     = "my-secret-token"
 )
 
 // ANSI color codes
@@ -24,8 +26,9 @@ const (
 )
 
 var (
-	passCount = 0
-	failCount = 0
+	passCount  = 0
+	failCount  = 0
+	totalCount = 0
 )
 
 type Tunnel struct {
@@ -53,32 +56,34 @@ func main() {
 
 	fmt.Println("\n=== Testing Tunnel Broker Endpoints ===")
 
+	var body []byte
+
 	// Test 1: GET /health
-	fmt.Println("\n1. Testing GET /health")
-	resp, _ := testGet(client, "/health")
+	fmt.Println("\n1. Testing GET /health (Admin API)")
+	resp, _ := get(client, adminURL, "/health")
 	if resp != nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusServiceUnavailable) {
-		printResult(true, "Health endpoint responded as expected")
+		handleResult(true, "Health endpoint responded as expected")
 	} else {
-		printResult(false, "Health endpoint did not respond as expected")
+		handleResult(false, "Health endpoint did not respond as expected")
 	}
 
 	// Test 2: GET /agents
-	fmt.Println("\n2. Testing GET /agents")
-	resp, body := testGet(client, "/agents")
+	fmt.Println("\n2. Testing GET /agents (Admin API)")
+	resp, body = get(client, adminURL, "/agents")
 	if resp != nil && resp.StatusCode == http.StatusOK {
 		var agents []Agent
 		if err := json.Unmarshal(body, &agents); err == nil {
 			prettyPrint(agents)
-			printResult(true, "Successfully retrieved agents")
+			handleResult(true, "Successfully retrieved agents")
 		} else {
-			printResult(false, "Failed to parse agents response")
+			handleResult(false, "Failed to parse agents response")
 		}
 	} else {
-		printResult(false, "Failed to get agents")
+		handleResult(false, "Failed to get agents")
 	}
 
 	// Test 3: POST /tunnels (Create tunnel)
-	fmt.Println("\n3. Testing POST /tunnels (Create tunnel)")
+	fmt.Println("\n3. Testing POST /tunnels (Create tunnel - Admin API)")
 	createReq := map[string]any{
 		"agent_id":    "agent-1",
 		"local_port":  8080,
@@ -86,7 +91,7 @@ func main() {
 		"remote_port": 443,
 		"ttl":         3600,
 	}
-	resp, body = testPost(client, "/tunnels", createReq)
+	resp, body = post(client, adminURL, "/tunnels", createReq)
 	var tunnel Tunnel
 	var tunnelID string
 	if resp != nil && resp.StatusCode == http.StatusOK {
@@ -94,92 +99,99 @@ func main() {
 			prettyPrint(tunnel)
 			tunnelID = tunnel.ID
 			fmt.Printf("Created Tunnel ID: %s\n", tunnelID)
-			printResult(true, "Successfully created tunnel")
+			handleResult(true, "Successfully created tunnel")
 		} else {
-			printResult(false, "Failed to parse tunnel response")
+			handleResult(false, "Failed to parse tunnel response")
 		}
 	} else {
-		printResult(false, "Failed to create tunnel")
+		handleResult(false, "Failed to create tunnel")
 	}
 
 	// Test 4: GET /tunnels (List all tunnels)
-	fmt.Println("\n4. Testing GET /tunnels (List all tunnels)")
-	resp, body = testGet(client, "/tunnels")
+	fmt.Println("\n4. Testing GET /tunnels (List all tunnels - Admin API)")
+	resp, body = get(client, adminURL, "/tunnels")
 	if resp != nil && resp.StatusCode == http.StatusOK {
 		var tunnels []Tunnel
 		if err := json.Unmarshal(body, &tunnels); err == nil {
 			prettyPrint(tunnels)
-			printResult(true, "Successfully listed tunnels")
+			handleResult(true, "Successfully listed tunnels")
 		} else {
 			// Might be a single tunnel object
 			var singleTunnel Tunnel
 			if err := json.Unmarshal(body, &singleTunnel); err == nil {
 				prettyPrint(singleTunnel)
-				printResult(true, "Successfully listed tunnels")
+				handleResult(true, "Successfully listed tunnels")
 			} else {
-				printResult(false, "Failed to parse tunnels response")
+				handleResult(false, "Failed to parse tunnels response")
 			}
 		}
 	} else {
-		printResult(false, "Failed to list tunnels")
+		handleResult(false, "Failed to list tunnels")
 	}
 
-	// Test 5: GET /tunnels/{id} (Get specific tunnel)
+	if tunnelID == "" {
+		fmt.Println("\nTunnel ID not available, skipping subsequent tests.")
+		handleResult(false, "Tunnel ID not available.  Skipping tunnel tests")
+	}
+
 	if tunnelID != "" {
-		fmt.Printf("\n5. Testing GET /tunnels/%s (Get specific tunnel)\n", tunnelID)
-		resp, body = testGet(client, "/tunnels/"+tunnelID)
+
+		// Test 5: GET /tunnels/{id} (Get specific tunnel)
+		fmt.Printf("\n5. Testing GET /tunnels/%s (Get specific tunnel - Admin API)\n", tunnelID)
+		resp, body = get(client, adminURL, "/tunnels/"+tunnelID)
 		if resp != nil && resp.StatusCode == http.StatusOK {
 			var tunnel Tunnel
 			if err := json.Unmarshal(body, &tunnel); err == nil {
 				prettyPrint(tunnel)
-				printResult(true, "Successfully retrieved specific tunnel")
+				handleResult(true, "Successfully retrieved specific tunnel")
 			} else {
-				printResult(false, "Failed to parse tunnel response")
+				handleResult(false, "Failed to parse tunnel response")
 			}
 		} else {
-			printResult(false, "Failed to get specific tunnel")
+			handleResult(false, "Failed to get specific tunnel")
 		}
 
 		// Test 6: GET /tunnels/nonexistent (Verify 404 for non-existent tunnel)
-		fmt.Println("\n6. Testing GET /tunnels/nonexistent-id (Verify 404)")
-		resp, _ = testGet(client, "/tunnels/nonexistent-id")
+		fmt.Println("\n6. Testing GET /tunnels/nonexistent-id (Verify 404 - Admin API)")
+		resp, _ = get(client, adminURL, "/tunnels/nonexistent-id")
 		if resp != nil && resp.StatusCode == http.StatusNotFound {
-			printResult(true, "Correctly returned 404 Not Found")
+			handleResult(true, "Correctly returned 404 Not Found")
 		} else {
 			if resp != nil {
-				printResult(false, fmt.Sprintf("Expected 404, got %d", resp.StatusCode))
+				handleResult(false, fmt.Sprintf("Expected 404, got %d", resp.StatusCode))
 			} else {
-				printResult(false, "Request failed")
+				handleResult(false, "Request failed")
 			}
 		}
 
 		// Test 7: DELETE /tunnels/{id} (Delete tunnel)
-		fmt.Printf("\n7. Testing DELETE /tunnels/%s (Delete tunnel)\n", tunnelID)
-		resp, _ = testDelete(client, "/tunnels/"+tunnelID)
+		fmt.Printf("\n7. Testing DELETE /tunnels/%s (Delete tunnel - Admin API)\n", tunnelID)
+		resp, _ = delete(client, adminURL, "/tunnels/"+tunnelID)
 		if resp != nil && resp.StatusCode == http.StatusNoContent {
-			printResult(true, "Successfully deleted tunnel")
+			handleResult(true, "Successfully deleted tunnel")
 		} else {
-			printResult(false, "Failed to delete tunnel")
+			handleResult(false, "Failed to delete tunnel")
 		}
 
 		// Test 8: Verify deletion - GET /tunnels
-		fmt.Println("\n8. Testing GET /tunnels (Verify deletion)")
-		resp, body = testGet(client, "/tunnels")
+		fmt.Println("\n8. Testing GET /tunnels (Verify deletion - Admin API)")
+		resp, body = get(client, adminURL, "/tunnels")
 		if resp != nil && resp.StatusCode == http.StatusOK {
-			if string(body) == "null" || string(body) == "[]" {
+			trimmed := strings.TrimSpace(string(body))
+			if trimmed == "null" || trimmed == "[]" {
 				fmt.Println("Response: [] (empty)")
-				printResult(true, "Verified tunnel was deleted (list is empty)")
+				handleResult(true, "Verified tunnel was deleted (list is empty)")
 			} else {
-				fmt.Printf("Response: %s\n", string(body))
-				printResult(false, "Tunnel list not empty after deletion")
+				fmt.Printf("Response: '%s'\n", string(body))
+				handleResult(false, "Tunnel list not empty after deletion")
 			}
 		} else {
-			printResult(false, "Failed to verify deletion")
+			handleResult(false, "Failed to verify deletion")
 		}
 	}
 
 	fmt.Println("\n=== Testing Complete ===")
-	fmt.Printf("\n%sResults: %d passed, %d failed%s\n", colorCyan, passCount, failCount, colorReset)
+	fmt.Printf("\n%sResults: %d total, %d passed, %d failed%s\n", colorCyan, totalCount, passCount, failCount, colorReset)
 	if failCount > 0 {
 		fmt.Printf("%s✗ Some tests failed%s\n", colorRed, colorReset)
 	} else {
@@ -187,7 +199,32 @@ func main() {
 	}
 }
 
-func testGet(client *http.Client, endpoint string) (*http.Response, []byte) {
+func getMetrics(client *http.Client, baseURL string, endpoint string) (*http.Response, []byte) {
+	req, err := http.NewRequest("GET", baseURL+endpoint, nil)
+	if err != nil {
+		fmt.Printf("Error creating request: %v\n", err)
+		return nil, nil
+	}
+	// Metrics endpoint is public, no auth required
+
+	resp, err := client.Do(req)
+	if err != nil {
+		fmt.Printf("Error: %v\n", err)
+		return nil, nil
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	fmt.Printf("Status: %d\n", resp.StatusCode)
+
+	if resp.StatusCode >= 400 {
+		fmt.Printf("Response: %s\n", string(body))
+	}
+
+	return resp, body
+}
+
+func get(client *http.Client, baseURL string, endpoint string) (*http.Response, []byte) {
 	req, err := http.NewRequest("GET", baseURL+endpoint, nil)
 	if err != nil {
 		fmt.Printf("Error creating request: %v\n", err)
@@ -212,7 +249,7 @@ func testGet(client *http.Client, endpoint string) (*http.Response, []byte) {
 	return resp, body
 }
 
-func testPost(client *http.Client, endpoint string, data interface{}) (*http.Response, []byte) {
+func post(client *http.Client, baseURL string, endpoint string, data interface{}) (*http.Response, []byte) {
 	jsonData, err := json.Marshal(data)
 	if err != nil {
 		fmt.Printf("Error marshaling JSON: %v\n", err)
@@ -240,7 +277,7 @@ func testPost(client *http.Client, endpoint string, data interface{}) (*http.Res
 	return resp, body
 }
 
-func testDelete(client *http.Client, endpoint string) (*http.Response, []byte) {
+func delete(client *http.Client, baseURL string, endpoint string) (*http.Response, []byte) {
 	req, err := http.NewRequest("DELETE", baseURL+endpoint, nil)
 	if err != nil {
 		fmt.Printf("Error creating request: %v\n", err)
@@ -274,7 +311,8 @@ func prettyPrint(data interface{}) {
 	fmt.Printf("Response: %s\n", string(output))
 }
 
-func printResult(passed bool, message string) {
+func handleResult(passed bool, message string) {
+	totalCount++
 	if passed {
 		fmt.Printf("%s✓ %s%s\n", colorGreen, message, colorReset)
 		passCount++

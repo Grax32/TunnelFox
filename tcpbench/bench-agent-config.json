@@ -1,0 +1,13 @@
+{
+  "brokerUrl": "wss://localhost:58444/agents/connect",
+  "agentId": "bench-agent-1",
+  "apiToken": "bench-token",
+  "serverCertFile": "../broker/server.crt",
+  "allowedTargets": [
+    "localhost",
+    "127.0.0.1",
+    "127.0.0.1:*",
+    "localhost:*"
+  ],
+  "reconnectDelay": 2
+}

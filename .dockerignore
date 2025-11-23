@@ -1,0 +1,13 @@
+bin/
+*.exe
+*.log
+*.md
+.git/
+.gitignore
+.vscode/
+test/
+integration/
+tcpbench/
+Makefile
+*.test
+benchmarks.log

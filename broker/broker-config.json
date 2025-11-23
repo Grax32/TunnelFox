@@ -1,0 +1,7 @@
+{
+  "listenAddr": "0.0.0.0:8443",
+  "adminListenAddr": "0.0.0.0:8444",
+  "apiToken": "my-secret-token",
+  "certFile": "server.crt",
+  "keyFile": "server.key"
+}

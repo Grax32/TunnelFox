@@ -1,0 +1,13 @@
+{
+  "brokerUrl": "wss://localhost:58443/agents/connect",
+  "agentId": "test-agent-1",
+  "apiToken": "test-token-integration",
+  "serverCertFile": "../broker/server.crt",
+  "allowedTargets": [
+    "localhost",
+    "127.0.0.1",
+    "127.0.0.1:*",
+    "localhost:*"
+  ],
+  "reconnectDelay": 2
+}

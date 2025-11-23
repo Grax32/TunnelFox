@@ -1,0 +1,6 @@
+{
+  "listenAddr": "localhost:58444",
+  "apiToken": "bench-token",
+  "certFile": "../broker/server.crt",
+  "keyFile": "../broker/server.key"
+}

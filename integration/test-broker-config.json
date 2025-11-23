@@ -1,0 +1,7 @@
+{
+  "listenAddr": "localhost:58443",
+  "adminListenAddr": "localhost:58444",
+  "apiToken": "test-token-integration",
+  "certFile": "../broker/server.crt",
+  "keyFile": "../broker/server.key"
+}

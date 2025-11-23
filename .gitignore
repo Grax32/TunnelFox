@@ -1,5 +1,6 @@
 # Binaries
 /bin/
+/log/
 /build/
 /dist/
 *.exe
@@ -26,8 +27,11 @@ go.work.sum
 *.DS_Store
 Thumbs.db
 
+# Environment files with secrets
+.env
+*.env.local
+
 # IDE files
-.vscode/
 .idea/
 
 # Modules

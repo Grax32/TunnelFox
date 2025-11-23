@@ -1,0 +1,38 @@
+services:
+  broker:
+    build:
+      context: .
+      dockerfile: broker/Dockerfile
+    container_name: tunnel-fox-broker
+    ports:
+      - "8443:8443"  # Public API (agent connections)
+      - "8444:8444"  # Admin API (management)
+    volumes:
+      - ./broker/broker-config.json:/app/config/broker-config.json:ro
+      - ./broker/server.crt:/app/config/server.crt:ro
+      - ./broker/server.key:/app/config/server.key:ro
+    environment:
+      - BROKER_API_TOKEN=${BROKER_API_TOKEN:-my-secret-token}
+    restart: unless-stopped
+    networks:
+      - tunnel-network
+
+  agent:
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+    container_name: tunnel-fox-agent
+    volumes:
+      - ./agent/docker-agent-config.json:/app/config/agent-config.json:ro
+      - ./broker/server.crt:/app/config/server.crt:ro
+    environment:
+      - AGENT_ID=${AGENT_ID:-agent-1}
+    depends_on:
+      - broker
+    restart: unless-stopped
+    networks:
+      - tunnel-network
+
+networks:
+  tunnel-network:
+    driver: bridge
