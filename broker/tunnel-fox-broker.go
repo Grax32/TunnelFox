@@ -45,15 +45,6 @@ type Config struct {
 	AllowedOrigins  []string `json:"allowedOrigins,omitempty"` // For WebSocket CORS
 }
 
-var config Config
-var tunnelStore storage.TunnelStore
-
-// In-memory state
-var (
-	agents      []*handlers.Agent
-	agentsMutex sync.RWMutex
-)
-
 // promptForInput prompts the user for input with a default value
 func promptForInput(prompt string, defaultValue string) string {
 	reader := bufio.NewReader(os.Stdin)
@@ -144,8 +135,8 @@ func generateEd25519Certificate(certFile, keyFile string) error {
 }
 
 // saveConfig saves the configuration to file
-func saveConfig(filename string) error {
-	data, err := json.MarshalIndent(config, "", "  ")
+func saveConfig(cfg Config, filename string) error {
+	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
@@ -158,7 +149,8 @@ func saveConfig(filename string) error {
 }
 
 // --- Config Loading ---
-func loadConfig(filename string) error {
+func loadConfig(filename string) (Config, error) {
+	var cfg Config
 	configDir := filepath.Dir(filename)
 	configModified := false
 	configExists := true
@@ -166,7 +158,7 @@ func loadConfig(filename string) error {
 	// Try to load existing config
 	data, err := os.ReadFile(filename)
 	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("failed to read config file: %w", err)
+		return cfg, fmt.Errorf("failed to read config file: %w", err)
 	}
 
 	// Check if config file exists
@@ -179,69 +171,69 @@ func loadConfig(filename string) error {
 
 	// If config exists, parse it
 	if configExists {
-		if err := json.Unmarshal(data, &config); err != nil {
-			return fmt.Errorf("failed to parse config file: %w", err)
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			return cfg, fmt.Errorf("failed to parse config file: %w", err)
 		}
 	}
 
 	// Prompt for missing fields
-	if config.ListenAddr == "" {
+	if cfg.ListenAddr == "" {
 		// Check environment variable first
 		if envAddr := os.Getenv("BROKER_LISTEN_ADDR"); envAddr != "" {
-			config.ListenAddr = envAddr
+			cfg.ListenAddr = envAddr
 			configModified = true
 		} else {
-			config.ListenAddr = promptForInput("Enter public API listen address (agent connections)", "0.0.0.0:8443")
+			cfg.ListenAddr = promptForInput("Enter public API listen address (agent connections)", "0.0.0.0:8443")
 			configModified = true
 		}
 	}
 
-	if config.AdminListenAddr == "" {
+	if cfg.AdminListenAddr == "" {
 		// Check environment variable first
 		if envAddr := os.Getenv("BROKER_ADMIN_LISTEN_ADDR"); envAddr != "" {
-			config.AdminListenAddr = envAddr
+			cfg.AdminListenAddr = envAddr
 			configModified = true
 		} else {
-			config.AdminListenAddr = promptForInput("Enter admin API listen address (management)", "127.0.0.1:8444")
+			cfg.AdminListenAddr = promptForInput("Enter admin API listen address (management)", "127.0.0.1:8444")
 			configModified = true
 		}
 	}
 
-	if config.APIToken == "" {
+	if cfg.APIToken == "" {
 		// Check environment variable first (recommended for secrets)
 		if envToken := os.Getenv("BROKER_API_TOKEN"); envToken != "" {
-			config.APIToken = envToken
+			cfg.APIToken = envToken
 			log.Println("BRK: Using API token from BROKER_API_TOKEN environment variable")
 			// Don't save env var to config file
 		} else {
-			config.APIToken = promptForInput("Enter API token", "my-secret-token")
+			cfg.APIToken = promptForInput("Enter API token", "my-secret-token")
 			configModified = true
 			log.Println("BRK: WARNING - Consider using BROKER_API_TOKEN environment variable instead")
 		}
 	}
 
-	if config.CertFile == "" {
-		config.CertFile = promptForInput("Enter certificate file path", "server.crt")
+	if cfg.CertFile == "" {
+		cfg.CertFile = promptForInput("Enter certificate file path", "server.crt")
 		configModified = true
 	}
 
-	if config.KeyFile == "" {
-		config.KeyFile = promptForInput("Enter private key file path", "server.key")
+	if cfg.KeyFile == "" {
+		cfg.KeyFile = promptForInput("Enter private key file path", "server.key")
 		configModified = true
 	}
 
 	// Resolve relative paths relative to config file directory
 	var certFilePath, keyFilePath string
-	if !filepath.IsAbs(config.CertFile) {
-		certFilePath = filepath.Join(configDir, config.CertFile)
+	if !filepath.IsAbs(cfg.CertFile) {
+		certFilePath = filepath.Join(configDir, cfg.CertFile)
 	} else {
-		certFilePath = config.CertFile
+		certFilePath = cfg.CertFile
 	}
 
-	if !filepath.IsAbs(config.KeyFile) {
-		keyFilePath = filepath.Join(configDir, config.KeyFile)
+	if !filepath.IsAbs(cfg.KeyFile) {
+		keyFilePath = filepath.Join(configDir, cfg.KeyFile)
 	} else {
-		keyFilePath = config.KeyFile
+		keyFilePath = cfg.KeyFile
 	}
 
 	// Check if cert and key files exist
@@ -263,51 +255,53 @@ func loadConfig(filename string) error {
 
 		if strings.ToLower(response) == "yes" || strings.ToLower(response) == "y" {
 			if err := generateEd25519Certificate(certFilePath, keyFilePath); err != nil {
-				return fmt.Errorf("failed to generate certificate: %w", err)
+				return cfg, fmt.Errorf("failed to generate certificate: %w", err)
 			}
 		} else {
-			return fmt.Errorf("certificate files required but not found")
+			return cfg, fmt.Errorf("certificate files required but not found")
 		}
 	}
 
 	// Update config with resolved paths for validation
-	config.CertFile = certFilePath
-	config.KeyFile = keyFilePath
+	cfg.CertFile = certFilePath
+	cfg.KeyFile = keyFilePath
 
 	// Validate that cert and key files can be loaded
-	if _, err := os.ReadFile(config.CertFile); err != nil {
-		return fmt.Errorf("cannot read certFile: %w", err)
+	if _, err := os.ReadFile(cfg.CertFile); err != nil {
+		return cfg, fmt.Errorf("cannot read certFile: %w", err)
 	}
 
-	if _, err := os.ReadFile(config.KeyFile); err != nil {
-		return fmt.Errorf("cannot read keyFile: %w", err)
+	if _, err := os.ReadFile(cfg.KeyFile); err != nil {
+		return cfg, fmt.Errorf("cannot read keyFile: %w", err)
 	}
 
 	// Save config if it was modified
 	if configModified {
 		log.Printf("BRK: Saving configuration to %s", filename)
-		if err := saveConfig(filename); err != nil {
-			return fmt.Errorf("failed to save config: %w", err)
+		if err := saveConfig(cfg, filename); err != nil {
+			return cfg, fmt.Errorf("failed to save config: %w", err)
 		}
 	}
 
-	return nil
+	return cfg, nil
 }
 
 // --- Middleware ---
-func authMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token := r.Header.Get("Authorization")
-		if token != "Bearer "+config.APIToken {
-			log.Printf("Unauthorized access attempt")
-			if token == "" || token == "Bearer" || token == "Bearer " {
-				log.Printf("No Authorization header provided or token is blank")
+func authMiddleware(apiToken string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			token := r.Header.Get("Authorization")
+			if token != "Bearer "+apiToken {
+				log.Printf("Unauthorized access attempt")
+				if token == "" || token == "Bearer" || token == "Bearer " {
+					log.Printf("No Authorization header provided or token is blank")
+				}
+				http.Error(w, "Unauthorized", http.StatusUnauthorized)
+				return
 			}
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // sendShutdownCommand sends a shutdown request to a running broker
@@ -419,7 +413,8 @@ func main() {
 	}()
 
 	// Load configuration
-	if err := loadConfig(*configFile); err != nil {
+	cfg, err := loadConfig(*configFile)
+	if err != nil {
 		log.Fatalf("BRK: Failed to load config: %v", err)
 	}
 
@@ -438,16 +433,17 @@ func main() {
 	}
 
 	// Initialize empty agent list - agents will register dynamically
-	agents = make([]*handlers.Agent, 0)
+	agents := make([]*handlers.Agent, 0)
+	var agentsMutex sync.RWMutex
 
 	// Initialize tunnel store
-	tunnelStore = storage.NewMemoryStore()
+	tunnelStore := storage.NewMemoryStore()
 
 	// Initialize handlers
-	agentHandler := handlers.NewAgentHandler(agents, &agentsMutex, config.AllowedOrigins)
+	agentHandler := handlers.NewAgentHandler(agents, &agentsMutex, cfg.AllowedOrigins)
 	tunnelHandler := handlers.NewTunnelHandler(tunnelStore, agentHandler)
 	healthHandler := handlers.NewHealthHandler(agents, &agentsMutex)
-	configHandler := handlers.NewConfigHandler(config.CertFile)
+	configHandler := handlers.NewConfigHandler(cfg.CertFile)
 
 	// Start TTL checker goroutine
 	go func() {
@@ -488,24 +484,24 @@ func main() {
 
 	publicRouter.Group(func(r chi.Router) {
 		// Agent connection endpoint - protected by auth
-		r.Use(authMiddleware)
+		r.Use(authMiddleware(cfg.APIToken))
 		r.Get("/agents/connect", agentHandler.Connect)
 	})
 
-	log.Printf("BRK: Starting Public API (agent connections) on https://%s", config.ListenAddr)
+	log.Printf("BRK: Starting Public API (agent connections) on https://%s", cfg.ListenAddr)
 
 	// Wrap public router with OpenTelemetry instrumentation
 	publicHandler := otelhttp.NewHandler(publicRouter, "tunnel-fox-broker-public")
 
 	// Create public HTTP server
 	publicServer := &http.Server{
-		Addr:    config.ListenAddr,
+		Addr:    cfg.ListenAddr,
 		Handler: publicHandler,
 	}
 
 	// Start public server in goroutine
 	go func() {
-		if err := publicServer.ListenAndServeTLS(config.CertFile, config.KeyFile); err != nil && err != http.ErrServerClosed {
+		if err := publicServer.ListenAndServeTLS(cfg.CertFile, cfg.KeyFile); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("BRK: Public API error: %v", err)
 		}
 	}()
@@ -521,7 +517,7 @@ func main() {
 
 	adminRouter.Group(func(r chi.Router) {
 		// Protected management endpoints
-		r.Use(authMiddleware)
+		r.Use(authMiddleware(cfg.APIToken))
 
 		r.Get("/config/auto", configHandler.AutoConfig)
 
@@ -541,20 +537,20 @@ func main() {
 		r.Post("/shutdown", shutdownHandler.Shutdown)
 	})
 
-	log.Printf("BRK: Starting Admin API (management) on https://%s", config.AdminListenAddr)
+	log.Printf("BRK: Starting Admin API (management) on https://%s", cfg.AdminListenAddr)
 
 	// Wrap admin router with OpenTelemetry instrumentation
 	adminHandler := otelhttp.NewHandler(adminRouter, "tunnel-fox-broker-admin")
 
 	// Create admin HTTP server
 	adminServer := &http.Server{
-		Addr:    config.AdminListenAddr,
+		Addr:    cfg.AdminListenAddr,
 		Handler: adminHandler,
 	}
 
 	// Start admin server in goroutine
 	go func() {
-		if err := adminServer.ListenAndServeTLS(config.CertFile, config.KeyFile); err != nil && err != http.ErrServerClosed {
+		if err := adminServer.ListenAndServeTLS(cfg.CertFile, cfg.KeyFile); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("BRK: Admin API error: %v", err)
 		}
 	}()
